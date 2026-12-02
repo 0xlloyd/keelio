@@ -145,9 +145,14 @@ describe("secrets", () => {
       ),
     );
     expect([...hashes].sort()).toStrictEqual(THROWAWAY_MNEMONIC_SHA256);
-    // Every key line in those files is a mnemonic the check above covers.
+    // Every key line in those files is a mnemonic the check above covers:
+    // none is written in a form the pattern above does not read.
     for (const path of settings) {
-      expect(read(path)).not.toMatch(/^(secret_key|private_key)\s*=/m);
+      const text = read(path);
+      expect(text).not.toMatch(/^\s*["']?(secret_key|private_key)["']?\s*=/im);
+      expect(text.match(/mnemonic/gi)).toHaveLength(
+        text.match(/^mnemonic = "[^"]+"/gm)?.length ?? 0,
+      );
     }
   });
 });

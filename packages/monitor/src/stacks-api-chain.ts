@@ -118,9 +118,10 @@ function byChainOrder(a: Placed, b: Placed): number {
  * print events, each placed by its transaction; the refusals from the failed
  * transactions whose contract call names the vault.
  *
- * Every poll reads both lists from the start, so the cost grows with the
- * vault's history. Entries are ordered by block height, then transaction
- * index, then event index.
+ * The first poll reads both lists from the start. The chain keeps what it
+ * read, so a later poll reads only the pages that hold something new; a new
+ * chain (a restart) reads everything once more. Entries are ordered by block
+ * height, then transaction index, then event index.
  */
 export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
   const { vault, fetch } = options;

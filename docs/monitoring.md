@@ -358,8 +358,11 @@ approval band existed is read as having no threshold and no request.
 - **Reorgs.** The cursor counts entries in chain order. A reorg that drops or reorders entries
   already processed is not handled: the poll stops if the chain is now shorter, and otherwise can
   repeat or miss an entry. A network deployment should read only blocks it treats as final.
-- **Cost of a long history.** On a network each poll reads the whole event list and the whole
-  transaction list again. That is fine for a pilot and wrong for a busy vault.
+  On a network the running monitor keeps the entries it has read, so one a reorg dropped stays
+  counted, and the chain does not look shorter, until the monitor restarts.
+- **Cost of a long history.** On a network the first poll after a start reads the whole event
+  list and the whole transaction list. Later polls read only the pages that hold something new.
+  The entries read are kept in memory, which grows with the vault's history.
 - **The oracle's truth.** The monitor checks the price's age, not the price. A fresh, wrong price
   raises nothing (T3, accepted residuals), and neither does sBTC or the quote token losing its peg.
 - **The adapter's routing (T2d).** A swap that settles above the floor raises only `SWAP`, however
