@@ -10,6 +10,11 @@ blockExoticSubdeps: true
 # Install scripts run only when listed below as true; a new package with one fails the install
 # until it is reviewed and listed.
 strictDepBuilds: true
+# Patched versions of transitive dependencies with advisories (`pnpm audit`), each inside the
+# major its dependants ask for.
+overrides:
+  "ws@>=8.0.0 <8.23.0": 8.23.0
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
 allowBuilds:
   "@reown/appkit": false
   secp256k1: false

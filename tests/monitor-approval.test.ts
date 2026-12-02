@@ -441,7 +441,22 @@ describe("refused calls of the approval band", () => {
     );
   });
 
-  it("u128 to u133 are warnings, filed under the owner the call was about", async () => {
+  it("u108 from a stranger naming an owner is info, so it cannot bury the owner's warnings", async () => {
+    await banded();
+    f.refused(f.carol, "execute-swap", f.agentArgs({ amount: BIG }), 108);
+    f.refused(f.carol, "request-swap", f.agentArgs({ amount: BIG }), 108);
+    const refusals = (await f.monitor.poll()).filter(
+      (a) => a.code === "CALL_REFUSED",
+    );
+    expect(
+      refusals.map((a) => [a.details.errorName, a.severity, a.owner]),
+    ).toStrictEqual([
+      ["ERR-NOT-AGENT", "info", f.alice],
+      ["ERR-NOT-AGENT", "info", f.alice],
+    ]);
+  });
+
+  it("u128 to u132 are warnings and a stranger's u133 is info, filed under the owner the call was about", async () => {
     await banded();
     // u129: nothing to reject yet. The caller is the owner.
     f.refused(f.alice, "reject-swap", [], 129);
@@ -485,7 +500,7 @@ describe("refused calls of the approval band", () => {
     ).toStrictEqual([
       ["ERR-NO-PENDING-SWAP", "warning", f.alice, f.alice],
       ["ERR-REQUEST-PENDING", "warning", f.alice, f.bob],
-      ["ERR-NOT-REQUESTER", "warning", f.alice, f.carol],
+      ["ERR-NOT-REQUESTER", "info", f.alice, f.carol],
       ["ERR-REQUEST-MISMATCH", "warning", f.alice, f.alice],
       ["ERR-REQUEST-MISMATCH", "warning", f.alice, f.alice],
       ["ERR-REQUEST-AGENT-CHANGED", "warning", f.alice, f.alice],
