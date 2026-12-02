@@ -85,8 +85,14 @@ export function parseConfig(value: unknown): MonitorConfig {
   } catch {
     throw new ConfigError("apiUrl must be a URL");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new ConfigError("apiUrl must use http: or https:");
+  if (
+    url.protocol !== "https:" &&
+    !(
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    )
+  ) {
+    throw new ConfigError("apiUrl must use https: (http: only for localhost)");
   }
   if (
     typeof c.sender !== "string" ||

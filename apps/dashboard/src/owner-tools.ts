@@ -34,6 +34,7 @@ import {
   fillFlow,
   flowHandle,
   latestJournal,
+  latestJournalProblem,
   latestRead,
   nextFrame,
   onRefresh,
@@ -404,6 +405,14 @@ function historyNodes(view: HistoryView | null): HTMLElement[] {
       ]),
     ];
   }
+  const problem = latestJournalProblem();
+  if (problem !== null) {
+    return [
+      el("p", { class: "error" }, [
+        `The journal could not be read, so its history of this principal is unknown: ${problem}`,
+      ]),
+    ];
+  }
   return [
     el("p", { class: view.known ? "history-head" : "history-head none" }, [
       view.headline,
@@ -463,6 +472,11 @@ function buildAccountability(session: ChainSession): void {
   const save = (which: "markdown" | "json", text: string): HTMLElement => {
     const button = el("button", { type: "button", class: "secondary" }, [text]);
     button.addEventListener("click", () => {
+      const problem = latestJournalProblem();
+      if (problem !== null) {
+        note.textContent = `Not saved: the journal could not be read, so the record may be missing trades. Read the vault again first. (${problem})`;
+        return;
+      }
       try {
         const file = view()[which];
         saveFile(file.name, file.type, file.text);
@@ -475,7 +489,11 @@ function buildAccountability(session: ChainSession): void {
   };
   const draw = (): void => {
     const current = view();
-    summary.textContent = current.summary;
+    const problem = latestJournalProblem();
+    summary.textContent =
+      problem === null
+        ? current.summary
+        : `The journal could not be read, so this record may be missing trades: ${problem}`;
     rows.replaceChildren(
       ...current.rows.map((row) =>
         el("li", { class: row.issues.length > 0 ? "issue" : undefined }, [

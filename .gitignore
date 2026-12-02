@@ -3,6 +3,8 @@ dist/
 .cache/
 .env
 .env.*
+.dev.vars
+.wrangler/
 !.env.example
 *.log
 .DS_Store

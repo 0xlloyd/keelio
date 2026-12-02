@@ -24,7 +24,7 @@ import {
   thresholdWords,
   type ReceiptText,
 } from "./format.js";
-import { journalEntries, TRADE_EVENTS } from "./journal.js";
+import { journalEntries, readJournal, TRADE_EVENTS } from "./journal.js";
 import { vaultPanel, vaultSummary, type TokenView } from "./panel.js";
 import { reviewCall } from "./review.js";
 
@@ -62,6 +62,8 @@ const cancelButton = byId("review-cancel", HTMLButtonElement);
 let latest: ChainRead | null = null;
 /** The journal as of the latest read, oldest first. */
 let journal: readonly JournalRecord[] = [];
+/** Why the latest journal read failed, or null when it worked. */
+let journalProblem: string | null = null;
 const refreshers: (() => void)[] = [];
 
 /** Runs `run` after every chain read, once the panels are redrawn. */
@@ -72,6 +74,15 @@ export function onRefresh(run: () => void): void {
 /** The journal as of the latest read, oldest first. */
 export function latestJournal(): readonly JournalRecord[] {
   return journal;
+}
+
+/**
+ * Why the latest journal read failed, or null when it worked. While this is
+ * set, `latestJournal()` is the last good read (or empty) and may be missing
+ * events, so nothing should present it as the full record.
+ */
+export function latestJournalProblem(): string | null {
+  return journalProblem;
 }
 
 /** The latest chain read, or null before the first one. */
@@ -389,14 +400,18 @@ export async function refresh(session: ChainSession): Promise<void> {
         ]),
   );
 
-  journal = await session.journal();
+  const { records, problem } = await readJournal(session, journal);
+  journal = records;
+  journalProblem = problem;
   const entries = journalEntries(journal, session.config, session.owner);
   byId("journal-count", HTMLParagraphElement).textContent =
-    entries.length === 0
-      ? session.kind === "simulation"
-        ? "No events yet. Make a deposit, or run the example setup."
-        : "No events yet for this owner on this vault contract."
-      : `${entries.length} ${entries.length === 1 ? "event" : "events"}.`;
+    problem !== null
+      ? `The journal could not be read, so it may be out of date: ${problem} The vault above and the forms are not affected.`
+      : entries.length === 0
+        ? session.kind === "simulation"
+          ? "No events yet. Make a deposit, or run the example setup."
+          : "No events yet for this owner on this vault contract."
+        : `${entries.length} ${entries.length === 1 ? "event" : "events"}.`;
   byId("journal-list", HTMLOListElement).replaceChildren(
     ...entries.map((entry) =>
       el(

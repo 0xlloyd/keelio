@@ -26,9 +26,15 @@ const csp = /Content-Security-Policy: (.*)/.exec(
 if (csp === undefined) throw new Error("no policy in dist/web/_headers");
 
 createServer((req, res) => {
-  const path = decodeURIComponent(
-    new URL(req.url ?? "/", "http://localhost").pathname,
-  );
+  let path;
+  try {
+    path = decodeURIComponent(
+      new URL(req.url ?? "/", "http://localhost").pathname,
+    );
+  } catch {
+    res.writeHead(400).end("Bad request");
+    return;
+  }
   let file = join(root, path);
   if (existsSync(file) && statSync(file).isDirectory()) {
     file = join(file, "index.html");
