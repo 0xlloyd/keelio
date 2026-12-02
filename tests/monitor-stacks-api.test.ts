@@ -174,6 +174,60 @@ describe("stacksApiChain", () => {
     expect(five.requests.filter((r) => r.includes("/events?"))).toHaveLength(2);
   });
 
+  it("after one full read, a poll reads only the pages that hold something new", async () => {
+    const { chain, requests } = chainOver({}, 2);
+    const events = await chain.vaultEvents();
+    const refusals = await chain.vaultRefusals();
+    requests.length = 0;
+    expect(await chain.vaultEvents()).toStrictEqual(events);
+    expect(await chain.vaultRefusals()).toStrictEqual(refusals);
+    expect(requests).toStrictEqual([
+      `GET /extended/v1/contract/${vault}/events?limit=2&offset=0`,
+      `GET /extended/v1/address/${vault}/transactions?limit=2&offset=0`,
+    ]);
+    // Three new prints arrive: the read goes on until a page holds a known one.
+    const newest = fixture.events.results[0]!;
+    const added = [901, 902, 903].map((event_index) => ({
+      ...newest,
+      event_index,
+    }));
+    fixture.events.results.unshift(...added);
+    try {
+      requests.length = 0;
+      expect(await chain.vaultEvents()).toHaveLength(events.length + 3);
+      expect(requests.filter((r) => r.includes("/events?"))).toStrictEqual([
+        `GET /extended/v1/contract/${vault}/events?limit=2&offset=0`,
+        `GET /extended/v1/contract/${vault}/events?limit=2&offset=2`,
+      ]);
+    } finally {
+      fixture.events.results.splice(0, added.length);
+    }
+  });
+
+  it("a read that fails part-way is not trusted as complete", async () => {
+    const { fetch, requests } = api();
+    let fail = true;
+    const chain = stacksApiChain({
+      baseUrl: BASE,
+      sender: SENDER,
+      vault,
+      pageSize: 2,
+      fetch: ((url: string, init: never) => {
+        if (fail && url.includes("/events?") && url.includes("offset=2")) {
+          throw new Error("down");
+        }
+        return fetch(url, init);
+      }) as FetchLike & GetFetchLike,
+    });
+    await expect(chain.vaultEvents()).rejects.toThrow();
+    fail = false;
+    requests.length = 0;
+    expect(await chain.vaultEvents()).toStrictEqual(
+      await chainOver().chain.vaultEvents(),
+    );
+    expect(requests.filter((r) => r.includes("/events?"))).toHaveLength(3);
+  });
+
   it("lists an entry once when a page repeats one of the page before", async () => {
     const whole = chainOver().chain;
     // An entry that arrives between two page reads moves every older one

@@ -173,6 +173,16 @@ export const CRITICAL_REFUSALS: readonly string[] = ["104", "118"];
  */
 export const ROUTINE_REFUSALS: readonly string[] = ["126", "127"];
 
+/**
+ * Refusals anyone can cause against any owner, at the cost of a fee, by
+ * naming that owner in a call: `execute-swap` or `request-swap` from a
+ * principal that is not the vault's agent (u108), and `cancel-swap-request`
+ * from one that did not make the request (u133). The vault refused before
+ * reading anything else, so the caller learned and changed nothing. They are
+ * `info`, so a stranger cannot bury an owner's real warnings under them.
+ */
+export const OUTSIDER_REFUSALS: readonly string[] = ["108", "133"];
+
 export interface Thresholds {
   /**
    * `SWAP_NEAR_FLOOR` when `amount-out` is at most this many basis points

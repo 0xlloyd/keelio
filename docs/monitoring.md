@@ -124,7 +124,7 @@ whole base units.
 
 | Code           | Severity | Raised when                                                                                                                                                                                                                                                                                                                                              | Serves                                                                                                    |
 | -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `CALL_REFUSED` | warning  | A call made straight to the vault returns `(err uN)`, or is aborted by a post-condition. Gives the function, the sender, the code and its constant from `docs/errors.md`, and the transaction id if any.                                                                                                                                                 | T1 (an agent pushing at its limits), T8 (a stranger trying an owner's vault), T3 (u121 to u125)           |
+| `CALL_REFUSED` | warning  | A call made straight to the vault returns `(err uN)`, or is aborted by a post-condition. Gives the function, the sender, the code and its constant from `docs/errors.md`, and the transaction id if any. `info` for u108 and u133: any stranger can cause those against any owner, and the vault refused before reading anything else.                   | T1 (an agent pushing at its limits), T8 (a stranger trying an owner's vault), T3 (u121 to u125)           |
 |                | info     | The code is u126 (`ERR-APPROVAL-REQUIRED`) or u127 (`ERR-APPROVAL-NOT-NEEDED`): the approval band sent the agent to the other function. `execute-swap` above the threshold is refused and the agent calls `request-swap`; `request-swap` at or below it is refused and the agent calls `execute-swap`. Nothing was tried that the owner's limits forbid. | T9: expected of an agent that does not predict the band                                                   |
 |                | critical | The code is u104 (`ERR-ALLOWANCE-EXCEEDED`) or u118 (`ERR-BELOW-MIN-OUT`): the adapter tried to take more than its allowance, or reported success and delivered less than `min-out`.                                                                                                                                                                     | T2a, T2b, T2c: the vault stopped it, but the adapter fixed at deploy time is misbehaving and stays in use |
 
@@ -358,8 +358,11 @@ approval band existed is read as having no threshold and no request.
 - **Reorgs.** The cursor counts entries in chain order. A reorg that drops or reorders entries
   already processed is not handled: the poll stops if the chain is now shorter, and otherwise can
   repeat or miss an entry. A network deployment should read only blocks it treats as final.
-- **Cost of a long history.** On a network each poll reads the whole event list and the whole
-  transaction list again. That is fine for a pilot and wrong for a busy vault.
+  On a network the running monitor keeps the entries it has read, so one a reorg dropped stays
+  counted, and the chain does not look shorter, until the monitor restarts.
+- **Cost of a long history.** On a network the first poll after a start reads the whole event
+  list and the whole transaction list. Later polls read only the pages that hold something new.
+  The entries read are kept in memory, which grows with the vault's history.
 - **The oracle's truth.** The monitor checks the price's age, not the price. A fresh, wrong price
   raises nothing (T3, accepted residuals), and neither does sBTC or the quote token losing its peg.
 - **The adapter's routing (T2d).** A swap that settles above the floor raises only `SWAP`, however

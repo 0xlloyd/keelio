@@ -9,6 +9,7 @@ import { Cl, type ClarityValue } from "@stacks/transactions";
 import {
   ALERT_CODES,
   CRITICAL_REFUSALS,
+  OUTSIDER_REFUSALS,
   LEVEL_CODES,
   ROUTINE_REFUSALS,
   VAULT_ERROR_NAMES,
@@ -760,7 +761,8 @@ function refusalAlert(call: RefusedCall, index: number): Alert {
         ? ALERT_CODES.CALL_REFUSED
         : CRITICAL_REFUSALS.includes(error)
           ? "critical"
-          : ROUTINE_REFUSALS.includes(error)
+          : ROUTINE_REFUSALS.includes(error) ||
+              OUTSIDER_REFUSALS.includes(error)
             ? "info"
             : ALERT_CODES.CALL_REFUSED,
     owner,

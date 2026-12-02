@@ -118,9 +118,10 @@ function byChainOrder(a: Placed, b: Placed): number {
  * print events, each placed by its transaction; the refusals from the failed
  * transactions whose contract call names the vault.
  *
- * Every poll reads both lists from the start, so the cost grows with the
- * vault's history. Entries are ordered by block height, then transaction
- * index, then event index.
+ * The first poll reads both lists from the start. The chain keeps what it
+ * read, so a later poll reads only the pages that hold something new; a new
+ * chain (a restart) reads everything once more. Entries are ordered by block
+ * height, then transaction index, then event index.
  */
 export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
   const { vault, fetch } = options;
@@ -181,18 +182,48 @@ export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
       },
     );
 
-  /** Every entry of a `limit`/`offset` list, in the API's order. */
-  const pages = async (path: string): Promise<Json[]> => {
-    const out: Json[] = [];
+  /**
+   * The entries of a newest-first `limit`/`offset` list, in the API's order.
+   * With `known`, reading stops after the first page that holds an entry
+   * `known` accepts: every older entry was read before. `oldest` says the
+   * read reached the end of the list.
+   */
+  const pages = async (
+    path: string,
+    known?: (entry: Json) => boolean,
+  ): Promise<{ entries: Json[]; oldest: boolean }> => {
+    const entries: Json[] = [];
     for (let page = 0; page < MAX_PAGES; page++) {
       const at = `${path}?limit=${pageSize}&offset=${page * pageSize}`;
       const results = (await get(at)).results;
       if (!Array.isArray(results)) throw malformed(at, "results is not a list");
-      for (const entry of results) out.push(object(entry, at, "an entry"));
-      if (results.length < pageSize) return out;
+      let caughtUp = false;
+      for (const result of results) {
+        const entry = object(result, at, "an entry");
+        entries.push(entry);
+        if (known?.(entry) === true) caughtUp = true;
+      }
+      if (results.length < pageSize) return { entries, oldest: true };
+      if (caughtUp) return { entries, oldest: false };
     }
     throw malformed(path, `more than ${MAX_PAGES} pages`);
   };
+
+  // What earlier polls read, so a poll costs the new pages only and not the
+  // contract's whole history: anyone can lengthen that history for a fee.
+  // An entry is `null` when it is not one the monitor reports. Each map is
+  // written only after a poll's whole read succeeds, and trusted as complete
+  // only once a read has reached the oldest entry: a read that failed
+  // part-way must not leave a known entry in front of ones never read. Like
+  // `places` below, they hold what was true when read, short of a reorg.
+  type FoundEvent = Placed & { eventIndex: number; value: ClarityValue };
+  type FoundRefusal = Placed & { call: RefusedCall };
+  const events = new Map<string, FoundEvent | null>();
+  let eventsComplete = false;
+  const refusals = new Map<string, FoundRefusal | null>();
+  let refusalsComplete = false;
+  const eventKey = (entry: Json): string =>
+    `${String(entry.tx_id)}:${String(entry.event_index)}`;
 
   const latestBlock = async (): Promise<Json> => {
     const path = "/extended/v2/blocks?limit=1";
@@ -230,31 +261,45 @@ export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
     },
     async vaultEvents() {
       const path = `/extended/v1/contract/${vault}/events`;
-      const found: (Placed & { eventIndex: number; value: ClarityValue })[] =
-        [];
-      const seen = new Set<string>();
-      for (const entry of await pages(path)) {
-        if (entry.event_type !== "smart_contract_log") continue;
-        const log = object(entry.contract_log, path, "contract_log");
-        if (log.contract_id !== vault || log.topic !== "print") continue;
-        const txId = text(entry, "tx_id", path);
-        if (!TX_ID.test(txId)) throw malformed(path, "tx_id is not a tx id");
-        const eventIndex = int(entry, "event_index", path);
+      const { entries, oldest } = await pages(
+        path,
+        eventsComplete ? (entry) => events.has(eventKey(entry)) : undefined,
+      );
+      const fresh = new Map<string, FoundEvent | null>();
+      for (const entry of entries) {
         // The list is newest first and read by offset: an entry that arrives
         // between two pages pushes one already read onto the next page. A
         // repeat would be alerted twice and would move the cursor past an
         // entry the next poll then skips.
-        const key = `${txId}:${eventIndex}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const key = eventKey(entry);
+        if (events.has(key) || fresh.has(key)) continue;
+        if (entry.event_type !== "smart_contract_log") {
+          fresh.set(key, null);
+          continue;
+        }
+        const log = object(entry.contract_log, path, "contract_log");
+        if (log.contract_id !== vault || log.topic !== "print") {
+          fresh.set(key, null);
+          continue;
+        }
+        const txId = text(entry, "tx_id", path);
+        if (!TX_ID.test(txId)) throw malformed(path, "tx_id is not a tx id");
+        const eventIndex = int(entry, "event_index", path);
         const place = await placeOf(txId);
-        if (place === null) continue;
-        found.push({
-          ...place,
-          eventIndex,
-          value: clarity(log.value, path, "contract_log.value"),
-        });
+        fresh.set(
+          key,
+          place === null
+            ? null
+            : {
+                ...place,
+                eventIndex,
+                value: clarity(log.value, path, "contract_log.value"),
+              },
+        );
       }
+      for (const [key, value] of fresh) events.set(key, value);
+      if (oldest) eventsComplete = true;
+      const found = [...events.values()].filter((e) => e !== null);
       found.sort((a, b) => byChainOrder(a, b) || a.eventIndex - b.eventIndex);
       return found.map((e): JournalRecord => ({
         burnHeight: BigInt(e.burnHeight),
@@ -263,10 +308,16 @@ export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
     },
     async vaultRefusals() {
       const path = `/extended/v1/address/${vault}/transactions`;
-      const found: (Placed & { call: RefusedCall })[] = [];
-      // As in `vaultEvents`: a page can repeat an entry of the one before.
-      const seen = new Set<string>();
-      for (const tx of await pages(path)) {
+      const { entries, oldest } = await pages(
+        path,
+        refusalsComplete ? (tx) => refusals.has(String(tx.tx_id)) : undefined,
+      );
+      const fresh = new Map<string, FoundRefusal | null>();
+      for (const tx of entries) {
+        // As in `vaultEvents`: a page can repeat an entry of the one before.
+        const txId = text(tx, "tx_id", path);
+        if (refusals.has(txId) || fresh.has(txId)) continue;
+        fresh.set(txId, null);
         if (tx.tx_type !== "contract_call" || tx.canonical !== true) continue;
         const status = text(tx, "tx_status", path);
         if (
@@ -281,11 +332,8 @@ export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
         if (!Array.isArray(args)) {
           throw malformed(path, "function_args is not a list");
         }
-        const txId = text(tx, "tx_id", path);
-        if (seen.has(txId)) continue;
-        seen.add(txId);
         const place = placed(tx, path);
-        found.push({
+        fresh.set(txId, {
           ...place,
           call: {
             burnHeight: BigInt(place.burnHeight),
@@ -299,6 +347,9 @@ export function stacksApiChain(options: StacksApiChainOptions): MonitorChain {
           },
         });
       }
+      for (const [key, value] of fresh) refusals.set(key, value);
+      if (oldest) refusalsComplete = true;
+      const found = [...refusals.values()].filter((f) => f !== null);
       found.sort(byChainOrder);
       return found.map((f) => f.call);
     },
