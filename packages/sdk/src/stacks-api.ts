@@ -76,8 +76,16 @@ function checkBaseUrl(value: unknown): string {
   } catch {
     return fail("is not a URL");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    fail("must use http: or https:");
+  // Plain http lets anyone on the path forge what the vault reads as, so it
+  // is accepted only for a node on this machine.
+  if (
+    url.protocol !== "https:" &&
+    !(
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    )
+  ) {
+    fail("must use https: (http: only for localhost)");
   }
   // A query or fragment would swallow the path appended after it.
   if (url.search !== "" || url.hash !== "") {

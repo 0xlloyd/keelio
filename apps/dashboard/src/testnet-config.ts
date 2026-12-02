@@ -86,8 +86,14 @@ export function apiUrlProblem(value: string): string | null {
   } catch {
     return "apiUrl is not a URL.";
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    return "apiUrl must use http: or https:.";
+  if (
+    url.protocol !== "https:" &&
+    !(
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    )
+  ) {
+    return "apiUrl must use https: (http: only for localhost).";
   }
   if (url.search !== "" || url.hash !== "") {
     return "apiUrl must not have a query or fragment.";

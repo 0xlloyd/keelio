@@ -28,6 +28,26 @@ export interface JournalEntry {
   text: string;
 }
 
+/**
+ * Reads the journal, and on failure keeps `last` and says why instead of
+ * throwing. The journal is a report: a contract with too many events to page
+ * through, or a failed read, must never keep the owner from the vault panel
+ * or from the pause, withdraw and approval forms.
+ */
+export async function readJournal(
+  session: { journal(): Promise<readonly JournalRecord[]> },
+  last: readonly JournalRecord[],
+): Promise<{ records: readonly JournalRecord[]; problem: string | null }> {
+  try {
+    return { records: await session.journal(), problem: null };
+  } catch (error) {
+    return {
+      records: last,
+      problem: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 type Fields = Readonly<Record<string, ClarityValue>>;
 
 function reader(fields: Fields, config: ChainConfig) {
