@@ -62,6 +62,8 @@ const cancelButton = byId("review-cancel", HTMLButtonElement);
 let latest: ChainRead | null = null;
 /** The journal as of the latest read, oldest first. */
 let journal: readonly JournalRecord[] = [];
+/** Why the latest journal read failed, or null when it worked. */
+let journalProblem: string | null = null;
 const refreshers: (() => void)[] = [];
 
 /** Runs `run` after every chain read, once the panels are redrawn. */
@@ -72,6 +74,15 @@ export function onRefresh(run: () => void): void {
 /** The journal as of the latest read, oldest first. */
 export function latestJournal(): readonly JournalRecord[] {
   return journal;
+}
+
+/**
+ * Why the latest journal read failed, or null when it worked. While this is
+ * set, `latestJournal()` is the last good read (or empty) and may be missing
+ * events, so nothing should present it as the full record.
+ */
+export function latestJournalProblem(): string | null {
+  return journalProblem;
 }
 
 /** The latest chain read, or null before the first one. */
@@ -391,6 +402,7 @@ export async function refresh(session: ChainSession): Promise<void> {
 
   const { records, problem } = await readJournal(session, journal);
   journal = records;
+  journalProblem = problem;
   const entries = journalEntries(journal, session.config, session.owner);
   byId("journal-count", HTMLParagraphElement).textContent =
     problem !== null
