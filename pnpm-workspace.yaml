@@ -14,7 +14,9 @@ strictDepBuilds: true
 # major its dependants ask for.
 overrides:
   "ws@>=8.0.0 <8.23.0": 8.23.0
-  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+  "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
+  "es-toolkit@>=1.26.0 <1.53.1": 1.53.1
+  "semver@>=7.0.0 <7.8.6": 7.8.6
 allowBuilds:
   "@reown/appkit": false
   secp256k1: false
